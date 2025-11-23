@@ -1,4 +1,4 @@
-
+# game/core.py
 import arcade
 from .constants import *
 from .player import Player
@@ -21,8 +21,12 @@ class SpaceInvaders(arcade.Window):
         self.lives = 3
         self.sound_shoot = None
 
+
         self.left_pressed = False
         self.right_pressed = False
+        self.message_text = None
+        self.message_color = arcade.color.WHITE
+        self.message_timer = 0.0
 
     def setup(self):
         self.player = Player()
@@ -38,27 +42,54 @@ class SpaceInvaders(arcade.Window):
         try:
             self.sound_shoot = arcade.load_sound(SOUND_SHOOT)
         except Exception:
-            print("Asset of sound was not found. Continuing without sound.")
+            print("Sound asset not found. Continuing without sound.")
+
+    def show_message(self, text, color=arcade.color.WHITE, duration=2.0):
+        self.message_text = text
+        self.message_color = color
+        self.message_timer = duration
+        self.game_state = "PAUSED"  
 
     def on_draw(self):
         self.clear()
 
-        self.alien_fleet.bombs.draw()
-        self.player_list.draw()         
-        self.player.lasers.draw()       
-        self.alien_fleet.aliens.draw() 
-        self.barrier_manager.draw()   
+        if hasattr(self.alien_fleet, 'bombs'):
+            self.alien_fleet.bombs.draw()
+        self.player_list.draw()
+        self.player.lasers.draw()
+        self.alien_fleet.aliens.draw()
+        self.barrier_manager.draw()
 
+        if self.message_text and self.message_timer > 0:
+            arcade.draw_text(
+                self.message_text,
+                SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 50,
+                self.message_color,
+                font_size=40,
+                anchor_x="center",
+                anchor_y="center",
+                bold=True,
+            )
+
+        # UI
         arcade.draw_text(f"Score: {self.score}", 10, SCREEN_HEIGHT - 30,
                          arcade.color.WHITE, 18)
         arcade.draw_text(f"Lives: {self.lives}", SCREEN_WIDTH - 120, SCREEN_HEIGHT - 30,
                          arcade.color.WHITE, 18)
 
         if self.game_state == "GAME_OVER":
-            arcade.draw_text("GAME OVER", SCREEN_WIDTH // 2 - 140, SCREEN_HEIGHT // 2,
-                             arcade.color.RED, 54, bold=True)
+            arcade.draw_text("GAME OVER", SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2,
+                             arcade.color.RED, 70, anchor_x="center", bold=True)
 
     def on_update(self, delta_time):
+        if self.game_state == "PAUSED":
+            if self.message_timer > 0:
+                self.message_timer -= delta_time
+                if self.message_timer <= 0:
+                    self.message_text = None
+                    self.game_state = "PLAYING"
+            return  
+
         if self.game_state != "PLAYING":
             return
 
@@ -66,13 +97,14 @@ class SpaceInvaders(arcade.Window):
             self.player.center_x -= PLAYER_SPEED
         elif self.right_pressed and not self.left_pressed:
             self.player.center_x += PLAYER_SPEED
+
         self.player.center_x = max(PLAYER_WIDTH // 2,
                                  min(SCREEN_WIDTH - PLAYER_WIDTH // 2, self.player.center_x))
 
-        self.alien_fleet.bombs.update()
+        if hasattr(self.alien_fleet, 'bombs'):
+            self.alien_fleet.bombs.update()
         self.player.lasers.update()
         self.alien_fleet.update(delta_time)
-
 
         lasers_hit = self.barrier_manager.check_collisions(self.player.lasers)
         for laser in lasers_hit:
@@ -84,7 +116,6 @@ class SpaceInvaders(arcade.Window):
                 alien.remove_from_sprite_lists()
                 laser.remove_from_sprite_lists()
                 self.score += 10
-
 
     def on_key_press(self, key, modifiers):
         if key == arcade.key.LEFT:
@@ -106,31 +137,27 @@ class SpaceInvaders(arcade.Window):
         elif key == arcade.key.RIGHT:
             self.right_pressed = False
 
-    
     def save_game(self):
         data = {
             "score": self.score,
             "lives": self.lives,
             "player_x": self.player.center_x,
-            "player_lasers": len(self.player.lasers), 
         }
         with open("savegame.json", "w") as f:
             import json
             json.dump(data, f)
-        print("Juego guardado! (Score:", self.score, "- Posición:", self.player.center_x, ")")
+        self.show_message("¡Game Saved!", arcade.color.GREEN_YELLOW, 1.8)
 
     def load_game(self):
         try:
             with open("savegame.json", "r") as f:
                 import json
                 data = json.load(f)
-
                 self.score = data.get("score", 0)
                 self.lives = data.get("lives", 3)
                 self.player.center_x = data.get("player_x", SCREEN_WIDTH // 2)
-
                 self.player.lasers = arcade.SpriteList()
-
-                print(f"Partida cargada → Score: {self.score} | Vidas: {self.lives} | Posición X: {self.player.center_x:.0f}")
-        except Exception as e:
-            print("No se pudo cargar la partida.")
+                self.show_message(f"Loading → Score: {self.score} | Vidas: {self.lives}",
+                                arcade.color.CYAN, 2.2)
+        except:
+            self.show_message("No game saved", arcade.color.RED, 2.0)
